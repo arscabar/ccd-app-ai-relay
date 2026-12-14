@@ -1,4 +1,4 @@
-import {mentions} from './team.js'
+import {mentions,inputHistory} from './team.js'
 const $=id=>document.getElementById(id)
 const form=document.querySelector('form')
 function mode(){
@@ -49,6 +49,15 @@ async function run(action){
     const s=await r.json()
     if(!r.ok)throw Error(s.error||'요청 실패')
     if(s.results){
+      if(key&&s.results.muse==='준비됨'){
+        try{
+          const res=await fetch(location.origin+'/app-muse-dots/'+key+'/connection',{method:'POST',
+            headers:{'Content-Type':'application/json','X-Muse-Dots':'1','X-Muse-Account':String(settings.account)},
+            signal:AbortSignal.timeout(2500)})
+          const link=await res.json()
+          if(link.connected===false)s.results.muse='실시간 연결 불가 · '+link.reason
+        }catch{}
+      }
       $('ms').textContent=s.results.muse
       $('ds').textContent=s.results.dots
       result.textContent='포트 '+s.port+' · 닷 '+s.results.dots+' · Muse '+s.results.muse
@@ -154,7 +163,7 @@ $('gatewayShortcut').onclick=()=>{selectGroup($('prefPickle'));$('prefPickle').f
 async function localStatus(){
   const id=activeGroup().id
   $('pair').textContent=embedded?'Muse 계정 '+(sessionStorage.getItem('relay.muse')||1)+' · 대화창에서 변경':'Hub에서 변경할 수 있습니다.'
-  $('gatewayShortcut').hidden=$('dotSetup').hidden=$('manageRelay').hidden=$('museSetup').hidden=!embedded
+  $('gatewayShortcut').hidden=$('dotSetup').hidden=$('manageRelay').hidden=$('museSetup').hidden=$('museLogin').hidden=!embedded
   if(id==='prefPickle'){
     const host=embedded&&parent.pickleChat
     $('pkSetup').disabled=$('pkPermissions').disabled=!host?.settings
@@ -217,12 +226,62 @@ function openPicklePrefs(section){
 }
 $('pkSetup').onclick=()=>openPicklePrefs('connection')
 $('pkPermissions').onclick=()=>openPicklePrefs('permissions')
-$('museSetup').onclick=()=>{
+const restartButton=$('museRestart')
+restartButton.disabled=!embedded
+if(!embedded)$('museState').textContent='Hub의 AI 대화 → 설정 → Muse에서 재시작하세요.'
+restartButton.onclick=async()=>{
+  const state=$('museState')
+  restartButton.disabled=true
+  state.textContent='Muse 재시작 중…'
+  const request=async(path,options={})=>{
+    const response=await fetch(location.origin+'/api/apps/muse-dots/'+path,{...options,
+      headers:{'x-token':decodeURIComponent(key),'content-type':'application/json'},
+      redirect:'error',cache:'no-store',signal:AbortSignal.timeout(30000)})
+    if(!response.ok)throw Error()
+    return response.json()
+  }
+  try{
+    let {run}=await request('run',{method:'POST',body:JSON.stringify({actionId:'restart'})})
+    for(let i=0;run?.status==='running'&&i<50;i++){
+      await new Promise(resolve=>setTimeout(resolve,600))
+      run=(await request('runs')).runs.find(row=>row.runId===run.runId)
+    }
+    if(run?.status==='ok')state.textContent='Muse 서버가 준비됐습니다.'
+    else if(run?.stderr?.includes('구버전'))state.textContent='구버전입니다. 기존 Muse 서버를 한 번 직접 종료한 후 이 버튼을 다시 누르세요.'
+    else if(run?.stderr?.includes('전용 Chrome 창'))state.textContent='Muse 전용 Chrome 창을 닫은 뒤 다시 시도하세요.'
+    else if(run?.stderr?.includes('작업이 끝난'))state.textContent='Muse 작업이 끝난 뒤 다시 시도하세요.'
+    else throw Error()
+  }catch{state.textContent='재시작을 확인하지 못했습니다. Hub 앱에서 Muse 버전(0.2.3 이상)과 실행 기록을 확인하세요.'}
+  finally{restartButton.disabled=false}
+}
+$('museSetup').onclick=()=>openMuse(false)
+$('museLogin').onclick=()=>openMuse(true)
+function openMuse(signIn){
   const compact=query.has('compact')
   if(compact)parent.openRelayFloat('muse')
   else switchTo($('museTab'))
   const frame=compact?parent.document.querySelector('#dotsFloat iframe[title="Muse"]'):$('musePanel').querySelector('iframe')
-  frame?.contentDocument?.getElementById('account')?.focus()
+  if(!frame)return
+  function open(){
+    const doc=frame.contentDocument,login=doc?.getElementById('login')
+    if(!login?.onclick)return false
+    const account=doc.getElementById('account')
+    if(!signIn){account.focus();return true}
+    if(!login.disabled){login.click();return true}
+    const state=doc.getElementById('state')
+    if(state.textContent!=='불러오는 중'){
+      state.scrollIntoView({block:'nearest'})
+      return true
+    }
+    const observer=new MutationObserver(()=>{
+      if(login.disabled)return
+      observer.disconnect()
+      if(frame.getClientRects().length)login.click()
+    })
+    observer.observe(login,{attributes:true,attributeFilter:['disabled']})
+    return true
+  }
+  if(!open())frame.addEventListener('load',open,{once:true})
 }
 $('dotSetup').onclick=()=>openDotPrefs(true)
 $('manageRelay').onclick=()=>openDotPrefs(false)
@@ -288,6 +347,7 @@ function openPickleChat(){
   if(window.pickExisting)return window.pickExisting()
   const host=parent.pickleChat,choice=$('pkChoice'),input=$('pkInput'),send=$('pkSend')
   const log=$('pkLog'),status=$('pkStatus'),drafts=new Map()
+  window.top.bindAssistantLinks?.(log,'article>span')
   let items=[],selected='',signature,loaded=false,posting=false,revision=0
   const current=()=>items.find(x=>x.id===selected)
   const label=x=>host.status[x.status]||x.status
@@ -318,6 +378,7 @@ function openPickleChat(){
     for(const m of rows){
       const row=document.createElement('article'),title=document.createElement('small'),body=document.createElement('span')
       if(m.from==='me')row.className='mine'
+      if(m.from==='pickle'||m.from==='pickle-act')title.dataset.assistant='pickle'
       title.textContent=(m.from==='me'?'나':m.from==='pickle'?'피클':m.from==='pickle-act'?'피클 → 세션':'Hub')+
         (m.at?' · '+new Date(m.at).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'}):'')
       body.innerHTML=host.files(m.text||label(m)||'')
@@ -386,6 +447,10 @@ function openPickleChat(){
   choice.onchange=()=>choose(choice.value)
   $('pkReload').onclick=read
   mentions(input,$('pkMention'),['Dots'])
+  inputHistory(input,()=>{
+    const item=current()
+    return item?[item.origin==='pickle'?'':item.text,...(item.messages||[]).filter(m=>m.from==='me').map(m=>m.text)]:[]
+  })
   $('pkTools').onclick=()=>{
     $('pkActions').hidden=!$('pkActions').hidden
     $('pkTools').setAttribute('aria-expanded',String(!$('pkActions').hidden))
