@@ -27,7 +27,7 @@ function destination(first,value){
     !(tagged&&/^(?:전달|전해|보내|물어|요청|부탁)/.test(rest)))return false
   const together=/^(?:이?랑|와|과|하고)(?!의)/.test(rest)
   const instruction=/(?:해봐|해라|하세요|주세요|줘요?|하자|부탁해|해주십시오)[.!~]*$/.test(rest)
-  if(together&&instruction)return true
+  if(together&&(instruction||/(?:고도화|반복검토|계속개선)(?:진행|시작|해)?[.!~]*$/.test(rest)))return true
   if(instruction&&/(?:대화|상의|논의|검토|얘기|이야기)(?:를|을)?하면서/.test(rest))return true
   const addressed=/물어(?:봐|보|줘)|시켜|맡겨|(?:보내|전해)(?:줘|주|봐|라|세요)|(?:인사(?:말)?|전달|요청|부탁|대화|얘기|이야기|지시|상의|논의|검토)(?:를|을)?(?:한번|좀|만)*(?:해|하자|하세요|나눠|건네)/.test(rest)
   if(addressed)return true
@@ -242,7 +242,7 @@ export function link(first,input,target,refresh,identify){
   }
   function routeInput(){
     const route=destination(first,input.value)
-    if(route!==false||!/^(?:그럼|그거|이거|그대로)?(?:계속|이어서|한번더)(?:진행|검토|보완|고도화|논의|대화|작업|개선|전달)?(?:해|해줘|해봐|해주세요|하자|하세요)?[.!~]*$/.test(input.value.replace(/\s/g,'')))return route
+    if(route!==false||!/^(?:그럼|그거|이거|그대로)?(?:계속|이어서|한번더|더(?=해))(?:진행|검토|보완|고도화|논의|대화|작업|개선|전달)?(?:해|해줘|해봐|해주세요|하자|하세요)?[.!~]*$/.test(input.value.replace(/\s/g,'')))return route
     const last=document.querySelector(dots?'#chatFeed':'main')?.lastElementChild
     const fromPeer=last?.dataset.peer===peer||last?.matches(dots?'.msg.dot':'article:not(.mine)')&&
       (dots?last.previousElementSibling?.querySelector('.msg-meta [data-assistant="muse"]'):
@@ -259,7 +259,7 @@ export function link(first,input,target,refresh,identify){
       if(seq!==version)return
       running=job.running
       activeAccount=job.account
-      const phase=running?'진행 중':job.status==='답변 도착'?'답변 도착':job.stopping||job.status?.startsWith('중지')?'중지됨':'확인 필요'
+      const phase=running?'진행 중':job.status?.startsWith('답변 도착')?'답변 도착':job.stopping||job.status?.startsWith('중지')?'중지됨':'확인 필요'
       indicate(running?first+' ↔ '+peer+' · 진행 중':'',phase)
       stop.hidden=!running||!!job.stopping
       box.hidden=false
@@ -293,7 +293,7 @@ export function link(first,input,target,refresh,identify){
         if(job.status)await refresh()
         if(seq!==version)return
         const route=JSON.parse(sessionStorage.getItem(key+'.route')||'null')
-        if(route&&job.status==='답변 도착'&&route.account===job.account)
+        if(route&&job.status?.startsWith('답변 도착')&&route.account===job.account)
           sessionStorage.setItem(key+'.completed',String(job.account))
         const row=retrySource(dots)
         if(route&&row&&job.count){

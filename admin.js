@@ -10,11 +10,23 @@ function mode(){
   $('note').textContent=vpn?'Tailscale, WireGuard, NetBird 등 설치된 VPN의 주소를 선택하세요. 일반 LAN을 선택하면 같은 LAN에서도 접근할 수 있습니다.':
     '127.0.0.1에만 수신합니다. 외부 주소와 공개 포트는 별도 프록시에서 설정하세요.'
 }
+const reviews=$('continuousReviews')
+function reviewCost(){
+  $('reviewCost').textContent=reviews.validity.valid
+    ?'작성과 최종 정리까지 최대 '+(2*reviews.valueAsNumber+1)+'개 답변을 사용합니다. 두 비서가 개선할 점이 없다고 판단하면 일찍 끝납니다.'
+    :'검토 횟수를 1~30 사이의 정수로 입력하세요.'
+}
+reviews.addEventListener('input',()=>{
+  reviewCost()
+  form.onchange()
+})
+reviews.addEventListener('invalid',()=>selectGroup($('prefCommon')))
 function show(s){
   for(const [id,v] of Object.entries(s.config)){
     if(typeof v==='boolean')$(id).checked=v
     else $(id).value=v
   }
+  reviewCost()
   const list=$('address')
   list.replaceChildren(new Option('인터페이스 선택',''))
   for(const i of s.interfaces)list.add(new Option(i.name+' · '+i.address,i.address))
@@ -35,7 +47,7 @@ function show(s){
   mode()
 }
 async function run(action){
-  const settings={enabled:$('enabled').checked,port:+$('port').value,
+  const settings={continuousReviews:reviews.valueAsNumber,enabled:$('enabled').checked,port:+$('port').value,
     mode:$('mode').value,address:$('address').value,account:+$('account').value,
     muse:$('muse').checked,dots:$('dots').checked}
   const result=$('result')
