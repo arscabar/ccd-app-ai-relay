@@ -1,15 +1,19 @@
 import {setTimeout as delay} from 'node:timers/promises'
+import {markdown} from './markdown.mjs'
 import {raw} from './assistants.mjs'
 
 export const resumePeers=(account,stopped,expected,state)=>peers(account,stopped,expected,raw,delay,state)
 
-export async function peers(account,stopped,expected,call=raw,pause=delay,state){
+export async function peers(account,stopped,expected,call=raw,pause=delay,state,only){
   const config={account}
   const history=()=>call('dots','history',config)
   let muse,dots
   for(let n=0;!stopped();n++){
     try{
-      ;[muse,dots]=await Promise.all([state?.pending==='Muse'?{context:state.context}:call('muse','context',config),history()])
+      ;[muse,dots]=await Promise.all([
+        only==='Dots'?{}:state?.pending==='Muse'?{context:state.context}:call('muse','context',config),
+        only==='Muse'?{messages:[]}:history()
+      ])
       break
     }catch(e){
       if(!state||n>=10)throw e
@@ -19,8 +23,8 @@ export async function peers(account,stopped,expected,call=raw,pause=delay,state)
   if(stopped())return
   if(muse.connected===false)throw Error('Muse 실시간 연결을 확인하세요.')
   if(muse.ready===false)throw Error('Muse 로그인이 필요합니다.')
-  if(!muse.context)throw Error('Muse 대화 연결을 확인하세요.')
-  if(!dots.relayKey)throw Error('Dots 연결을 확인하세요.')
+  if(only!=='Dots'&&!muse.context)throw Error('Muse 대화 연결을 확인하세요.')
+  if(only!=='Muse'&&!dots.relayKey)throw Error('Dots 연결을 확인하세요.')
   if(expected&&dots.relayKey!==expected)throw Error('Dots 기본 계정과 대화 대상을 다시 확인하세요.')
   if(state&&(state.key!==dots.relayKey||state.context!==muse.context))
     throw Error('재시작 후 계정 또는 대화가 변경됐습니다.')
@@ -70,6 +74,7 @@ export async function peers(account,stopped,expected,call=raw,pause=delay,state)
       context=r.context
       return finish(r.reply)
     }
+    const expectedText=markdown(text).text
     progress('Dots 대화 확인 중')
     if(!recovering&&(await changes()).length)throw Error('Dots에 다른 메시지가 도착해 전달을 멈췄습니다.')
     if(stopped())return
@@ -86,7 +91,7 @@ export async function peers(account,stopped,expected,call=raw,pause=delay,state)
       if(stopped())return
       const batch=await changes()
       const own=batch.filter(m=>m.from==='user')
-      if(own.length>1||own.some(m=>m.text.replaceAll('\r\n','\n')!==text.replaceAll('\r\n','\n')))
+      if(own.length>1||own.some(m=>m.text.replaceAll('\r\n','\n')!==expectedText.replaceAll('\r\n','\n')))
         throw Error('Dots에서 다른 입력을 감지했습니다.')
       if(own.length)progress('Dots 수신 확인 · 답변 대기 중')
       if(!own.length)continue

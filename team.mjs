@@ -7,7 +7,7 @@ const {redactSecrets}=createRequire(import.meta.url)(resolve(hubDir,'ai-delegati
 import {resumePeers as peers} from './peers.mjs'
 
 function check(text){
-  if(!text||text.length>5000||redactSecrets(text)!==text||/hub-(dispatch|pickle|read|artifact|schedule)|\[AI Relay /i.test(text))
+  if(!text||text.length>50000||redactSecrets(text)!==text||/hub-(dispatch|pickle|read|artifact|schedule)|\[AI Relay /i.test(text))
     throw Error('빈 내용, 길이 초과, 민감 정보 또는 자동 실행 명령을 확인하세요.')
 }
 const other=name=>name==='Dots'?'Muse':'Dots'
@@ -118,6 +118,7 @@ export function collaboration(connect=peers,store,getLimit=()=>undefined){
     }
   }
   return (v={})=>{
+    if(v===null)return {running:job.running}
     if(v.start){
       if(job.running)throw Error('대화가 진행 중입니다.')
       const {first,account,goal}=v
